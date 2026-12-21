@@ -129,6 +129,12 @@ def main():
         b.wait_for_selector("#pick-dialog[open]", state="detached")
         assert b.inner_text("#jar-unassigned") == ""
         assert "เหลือใช้ได้ 2,400" in b.inner_text(".jar:has-text('ใช้เล่น')")
+        assert "ปกติ:" in b.inner_text("#jar-mode-note")  # ยังไม่มีหนี้ → โหมดปกติ
+        b.click("#jm-debt")
+        assert "17,500" in b.inner_text(".jar:has-text('จำเป็น')"), b.inner_text("#jar-list")
+        assert "ช่วงปลดหนี้:" in b.inner_text("#jar-mode-note")
+        b.click("#jm-normal")
+        assert "13,750" in b.inner_text(".jar:has-text('จำเป็น')")
         b.click(".jar:has-text('ให้')")
         b.fill("#j-pct", "7")
         b.click("#jar-form button[type=submit]")

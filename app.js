@@ -219,6 +219,10 @@ function renderCats(items) {
 
 // ---------------------------------------------------------------- 6 โถ (6 Jars ของ T. Harv Eker)
 
+const JAR_PRESETS = {
+  normal: { nec: 55, ffa: 10, ltss: 10, edu: 10, play: 10, give: 5 },
+  debt: { nec: 70, ffa: 5, ltss: 10, edu: 5, play: 5, give: 5 }, // ช่วงปลดหนี้: ค่างวดอยู่ในโถจำเป็น
+};
 const JARS = [
   { id: "nec", name: "จำเป็น", pct: 55, save: false, color: "#22A9E6", desc: "ค่าใช้จ่ายที่ต้องจ่ายทุกเดือน: กิน อยู่ เดินทาง น้ำไฟ ผ่อนหนี้" },
   { id: "ffa", name: "อิสรภาพการเงิน", pct: 10, save: true, color: "#169B75", desc: "ลงทุนให้เงินทำงาน สร้างรายได้แบบไม่ต้องทำงาน ห้ามถอนมาใช้" },
@@ -233,8 +237,15 @@ const DEFAULT_JAR_MAP = {
   "ช้อปปิ้ง": "play", "เที่ยว/บันเทิง": "play", "เรียน/หนังสือ": "edu", "ทำบุญ/ให้": "give", "ออมเงิน": "ltss", "ลงทุน": "ffa",
 };
 let jarCfg = read(KEY.jars, {});
-jarCfg = { pct: jarCfg.pct || {}, map: jarCfg.map || {} };
-const jarPct = (j) => jarCfg.pct[j.id] ?? j.pct;
+jarCfg = { mode: jarCfg.mode || "", pct: jarCfg.pct || {}, map: jarCfg.map || {} };
+/** ยังไม่เลือกโหมด: มีหนี้ค้าง = ช่วงปลดหนี้ */
+const jarMode = () => jarCfg.mode || (debtRows().some((d) => d.left > 0) ? "debt" : "normal");
+const jarPct = (j) => jarCfg.pct[j.id] ?? JAR_PRESETS[jarMode()][j.id];
+
+function setJarMode(mode) {
+  jarCfg = { ...jarCfg, mode, pct: {} }; // เปลี่ยนโหมด = ใช้สัดส่วนของโหมดนั้น
+  saveJarCfg();
+}
 /** โถของหมวด: ที่ผู้ใช้ตั้ง → ค่าเริ่มต้น · รายจ่ายที่ตัดยอดหนี้นับในโถจำเป็นถ้าหมวดยังไม่มีโถ */
 function jarOf(t) {
   const set = jarCfg.map[t.category];
@@ -253,10 +264,19 @@ function renderJars(items) {
     else loose.set(t.category, (loose.get(t.category) || 0) + t.amount);
   }
   const totalPct = JARS.reduce((s, j) => s + jarPct(j), 0);
+  const mode = jarMode();
+  $("jm-normal").classList.toggle("active", mode === "normal");
+  $("jm-debt").classList.toggle("active", mode === "debt");
+  const custom = Object.keys(jarCfg.pct).length > 0;
+  const debtPaid = items.filter((t) => t.type === "expense" && (t.debt_id || t.category === "ผ่อน/หนี้")).reduce((s, t) => s + t.amount, 0);
+  $("jar-mode-note").textContent = (mode === "debt"
+    ? "ช่วงปลดหนี้: จำเป็น 70 · อิสรภาพ 5 · ออมระยะยาว 10 · การศึกษา 5 · ใช้เล่น 5 · ให้ 5 — ค่างวดอยู่ในโถจำเป็น เงินที่เหลือในโถจำเป็นเอาไปโปะหนี้ตามแผนปิดหนี้"
+    : "ปกติ: จำเป็น 55 · อิสรภาพ 10 · ออมระยะยาว 10 · การศึกษา 10 · ใช้เล่น 10 · ให้ 5")
+    + (custom ? " (มีโถที่แก้ % เอง)" : "");
   $("jar-income").textContent = baht(inc);
   const nec = inc ? Math.round((used.get("nec") / inc) * 100) : 0;
   $("jar-sum").textContent = inc
-    ? `ใช้จ่ายจำเป็น ${nec}% ของรายรับ (แนะนำไม่เกิน ${jarPct(JARS[0])}%)${totalPct !== 100 ? ` · สัดส่วนรวม ${totalPct}% ควรเป็น 100%` : ""}`
+    ? `ใช้จ่ายจำเป็น ${nec}% ของรายรับ (แนะนำไม่เกิน ${jarPct(JARS[0])}%)${debtPaid ? ` · จ่ายหนี้เดือนนี้ ${baht(debtPaid)}` : ""}${totalPct !== 100 ? ` · สัดส่วนรวม ${totalPct}% ควรเป็น 100%` : ""}`
     : "";
   $("jar-empty").hidden = inc > 0;
   $("jar-list").replaceChildren(...JARS.map((j) => {
@@ -341,8 +361,8 @@ function saveJar(event) {
 }
 
 function resetJars() {
-  if (!confirm("คืนค่าเริ่มต้นของ 6 โถทั้งหมด (55/10/10/10/10/5 และการจัดหมวด)?")) return;
-  jarCfg = { pct: {}, map: {} };
+  if (!confirm("คืนค่าเริ่มต้นของ 6 โถทั้งหมด (สัดส่วนตามโหมด และการจัดหมวด)?")) return;
+  jarCfg = { mode: jarCfg.mode, pct: {}, map: {} };
   $("jar-dialog").close();
   saveJarCfg();
 }
@@ -869,6 +889,8 @@ $("tab-jars").addEventListener("click", () => setView("jars"));
 $("jar-form").addEventListener("submit", saveJar);
 $("jar-cancel").addEventListener("click", () => $("jar-dialog").close());
 $("jar-reset").addEventListener("click", resetJars);
+$("jm-normal").addEventListener("click", () => setJarMode("normal"));
+$("jm-debt").addEventListener("click", () => setJarMode("debt"));
 $("pick-cancel").addEventListener("click", () => $("pick-dialog").close());
 $("sum-debt-card").addEventListener("click", () => setView("debt"));
 $("btn-add-debt").addEventListener("click", () => openDebt());
