@@ -150,6 +150,43 @@ def main():
         a.click("#tab-debt")
         assert a.inner_text("#debt-total") == "1,015,000", a.inner_text("#debt-total")
         assert a.inner_text("#sum-expense") == "6,720.5", a.inner_text("#sum-expense")
+        # แผนปิดหนี้: ใส่ดอกเบี้ย/ค่างวด แล้วคำนวณ
+        b.click("#tab-debt")
+        assert b.is_visible("#plan")
+        b.click('.debt-item:has-text("บัตรเครดิต (จำลอง)")')
+        b.fill("#d-rate", "18")
+        b.fill("#d-monthly", "2000")
+        b.click("#debt-form button[type=submit]")
+        b.wait_for_selector("#debt-dialog[open]", state="detached")
+        assert "ยังไม่ได้ใส่ค่างวด: บ้าน/ค่าเช่า · สินเชื่อบ้าน" in b.inner_text("#p-result"), b.inner_text("#p-result")
+        b.fill("#p-budget", "")
+        b.type("#p-budget", "20000")
+        assert b.input_value("#p-budget") == "20,000", b.input_value("#p-budget")
+        res = b.inner_text("#p-result")
+        assert "ปลอดหนี้" in res and "เกิน 50 ปี" not in res and "ค่างวดรวม 2,000" in res, res
+        b.fill("#p-budget", "1000")
+        assert "ไม่พอจ่ายค่างวด" in b.inner_text("#p-result")
+        b.click("#p-snowball")
+        assert "ก้อนที่เหลือน้อยที่สุด" in b.inner_text("#p-strategy")
+
+        # นำเข้าหลายรายการ: ชื่อซ้ำ = อัปเดต (ยอดคงเหลือตามที่ใส่), ชื่อใหม่ = เพิ่ม
+        b.click("#btn-import-debt")
+        b.fill("#i-text", "ชื่อ\tคงเหลือ\nบัตรเครดิต (จำลอง) | 12,000 | 20% | 1,500\nรถ (จำลอง) | 100,000.50 | - | 5,000 | รวมดอกแล้ว")
+        b.once("dialog", lambda d: d.accept())
+        b.click("#import-form button[type=submit]")
+        b.wait_for_selector("#import-dialog[open]", state="detached")
+        assert b.inner_text("#debt-total") == "1,112,000.5", b.inner_text("#debt-total")
+        b.click("#btn-import-debt")
+        b.fill("#i-text", "แค่ชื่อ")
+        b.click("#import-form button[type=submit]")
+        assert "บรรทัด 1" in b.inner_text("#import-error")
+        b.click("#import-cancel")
+        sync(a)
+        a.click("#tab-debt")
+        assert a.inner_text("#debt-total") == "1,112,000.5", a.inner_text("#debt-total")
+        a.click('.debt-item:has-text("บัตรเครดิต (จำลอง)")')
+        assert a.input_value("#d-rate") == "20" and a.input_value("#d-monthly") == "1,500", (a.input_value("#d-rate"), a.input_value("#d-monthly"))
+        a.click("#debt-cancel")
         b.click("#tab-list")
 
         # เปิดใหม่แบบออฟไลน์ยังเห็นข้อมูล
@@ -157,7 +194,7 @@ def main():
         ctx_a.set_offline(True)
         a.reload()
         assert a.inner_text("#sum-expense") == "6,720.5"
-        assert a.inner_text("#sum-debt") == "1,015,000"
+        assert a.inner_text("#sum-debt") == "1,112,000.5"
         ctx_a.set_offline(False)
 
         # ส่งออก CSV
@@ -165,7 +202,7 @@ def main():
         with b.expect_download() as d:
             b.click("#btn-export")
         csv = open(d.value.path(), encoding="utf-8-sig").read()
-        assert "น้ำ-ไฟ-เน็ต" in csv and "บัตรเครดิต (จำลอง)" in csv and "15000.00" in csv, csv
+        assert "น้ำ-ไฟ-เน็ต" in csv and "บัตรเครดิต (จำลอง)" in csv and "12000.00" in csv and "1500.00" in csv, csv
 
         browser.close()
     assert not errors, errors

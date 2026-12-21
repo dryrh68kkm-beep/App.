@@ -5,7 +5,7 @@
 // GET  /api/ping              ตรวจรหัส → { ok: true }
 // GET  /api/tx?since=<ms>     รายการที่แก้หลังเวลานั้น → { items, now }
 // POST /api/tx { items: [] }  บันทึก/แก้/ลบ (deleted: 1) → { saved, now }
-// GET/POST /api/debt          หนี้สิน (ชื่อ ยอดหนี้ตั้งต้น) แบบเดียวกัน
+// GET/POST /api/debt          หนี้สิน (ชื่อ ยอดหนี้ตั้งต้น ดอกเบี้ย ค่างวด) แบบเดียวกัน
 
 const ALLOWED_ORIGINS = [
   "https://dryrh68kkm-beep.github.io",
@@ -95,6 +95,7 @@ function ensureSchema(db) {
       db.prepare(`CREATE TABLE IF NOT EXISTS debt (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, principal INTEGER NOT NULL,
         note TEXT NOT NULL DEFAULT '', member TEXT NOT NULL DEFAULT '',
+        rate INTEGER NOT NULL DEFAULT 0, monthly INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)`),
       db.prepare("CREATE INDEX IF NOT EXISTS debt_updated ON debt(updated_at)"),
     ]);
@@ -102,6 +103,11 @@ function ensureSchema(db) {
     const { results } = await db.prepare("PRAGMA table_info(tx)").all();
     if (!results.some((c) => c.name === "debt_id")) {
       await db.prepare("ALTER TABLE tx ADD COLUMN debt_id TEXT NOT NULL DEFAULT ''").run();
+    }
+    // รุ่นที่ 2 ไม่มีดอกเบี้ย/ค่างวดของหนี้ (ใช้ในแผนปิดหนี้)
+    const debtCols = (await db.prepare("PRAGMA table_info(debt)").all()).results.map((c) => c.name);
+    for (const c of ["rate", "monthly"]) {
+      if (!debtCols.includes(c)) await db.prepare(`ALTER TABLE debt ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`).run();
     }
   })().catch((e) => { schemaReady = null; throw e; });
   return schemaReady;
@@ -138,19 +144,23 @@ export function validate(t) {
   };
 }
 
-/** หนี้: ชื่อ + ยอดหนี้ตั้งต้น (ยอดคงเหลือ = ตั้งต้น − รายจ่ายที่ตัดยอดหนี้นี้) */
+/** หนี้: ชื่อ + ยอดหนี้ตั้งต้น (ยอดคงเหลือ = ตั้งต้น − รายจ่ายที่ตัดยอดหนี้นี้)
+ *  rate = ดอกเบี้ยต่อปี ×100 (25% = 2500) · monthly = ค่างวดต่อเดือน (สตางค์) — ไม่ส่งมา = 0 */
 export function validateDebt(t) {
   if (!t || typeof t !== "object") return null;
   const id = str(t.id, 64);
   const name = str(t.name, 60);
   const principal = Number(t.principal);
+  const rate = Number(t.rate ?? 0);
+  const monthly = Number(t.monthly ?? 0);
   if (!okId(id) || !name || !okAmount(principal)) return null;
-  return { id, name, principal, note: str(t.note, 200), member: str(t.member, 30), ...stamp(t) };
+  if (!Number.isSafeInteger(rate) || rate < 0 || rate > 10000 || !okAmount(monthly)) return null;
+  return { id, name, principal, note: str(t.note, 200), member: str(t.member, 30), rate, monthly, ...stamp(t) };
 }
 
 const COLLECTIONS = {
   tx: { table: "tx", validate, fields: ["id", "date", "type", "amount", "category", "note", "member", "debt_id"] },
-  debt: { table: "debt", validate: validateDebt, fields: ["id", "name", "principal", "note", "member"] },
+  debt: { table: "debt", validate: validateDebt, fields: ["id", "name", "principal", "note", "member", "rate", "monthly"] },
 };
 
 /** เทียบรหัสแบบใช้เวลาเท่ากัน */
