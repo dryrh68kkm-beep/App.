@@ -172,10 +172,18 @@ def main():
         # นำเข้าหลายรายการ: ชื่อซ้ำ = อัปเดต (ยอดคงเหลือตามที่ใส่), ชื่อใหม่ = เพิ่ม
         b.click("#btn-import-debt")
         b.fill("#i-text", "ชื่อ\tคงเหลือ\nบัตรเครดิต (จำลอง) | 12,000 | 20% | 1,500\nรถ (จำลอง) | 100,000.50 | - | 5,000 | รวมดอกแล้ว")
+        b.fill("#i-member", "แฟน")
         b.once("dialog", lambda d: d.accept())
         b.click("#import-form button[type=submit]")
         b.wait_for_selector("#import-dialog[open]", state="detached")
         assert b.inner_text("#debt-total") == "1,112,000.5", b.inner_text("#debt-total")
+        assert "ของ แฟน" in b.inner_text("#debt-list")
+        b.click('#p-who .chip:text-is("หนี้ของ แฟน")')
+        res = b.inner_text("#p-result")
+        assert "รถ (จำลอง)" in res and "สินเชื่อบ้าน" not in res, res
+        assert "ที่ แฟน บันทึก" in b.inner_text("#p-hint")
+        b.click('#p-who .chip:text-is("ทุกคน")')
+        assert "สินเชื่อบ้าน" in b.inner_text("#p-result")
         b.click("#btn-import-debt")
         b.fill("#i-text", "แค่ชื่อ")
         b.click("#import-form button[type=submit]")

@@ -80,6 +80,7 @@
 
       <section id="plan" class="plan" hidden>
         <h3>แผนปิดหนี้</h3>
+        <div id="p-who" class="chips"></div>
         <label class="field"><span>เงินที่ใช้ผ่อนหนี้ได้ต่อเดือน (บาท)</span>
           <input id="p-budget" class="money" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
         <p class="helper small"><span id="p-hint"></span> <button id="p-use" class="link-btn" type="button" hidden>ใช้ค่านี้</button></p>
@@ -138,6 +139,7 @@
         <label class="field"><span>ดอกเบี้ย %/ปี</span><input id="d-rate" type="text" inputmode="decimal" autocomplete="off" placeholder="0 = รวมดอกแล้ว"></label>
         <label class="field"><span>ผ่อนต่อเดือน (บาท)</span><input id="d-monthly" class="money" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
       </div>
+      <label class="field"><span>หนี้ของใคร</span><input id="d-member" type="text" maxlength="30" autocomplete="off" placeholder="เช่น แฟน, ผัว"></label>
       <p class="helper small">ใช้ในแผนปิดหนี้ · หนี้ที่ค่างวดรวมดอกแล้ว (ผ่อนรถ ผ่อนสินค้า) ใส่ดอกเบี้ย 0</p>
       <label class="field"><span>บันทึกเพิ่ม</span><input id="d-note" type="text" maxlength="200" autocomplete="off" placeholder="เช่น ธนาคาร, งวดละเท่าไร"></label>
       <p id="d-paid" class="helper"></p>
@@ -155,7 +157,8 @@
     <form id="import-form" class="sheet-body" method="dialog" novalidate>
       <h3>นำเข้าหนี้หลายรายการ</h3>
       <p class="helper">บรรทัดละหนึ่งก้อน คั่นช่องด้วย <b>|</b> (หรือคัดลอกตารางจาก Excel / Numbers มาวาง)<br>
-        <b>ชื่อ | ยอดคงเหลือ | ดอกเบี้ย %/ปี | ผ่อนต่อเดือน | บันทึก</b></p>
+        <b>ชื่อ | ยอดคงเหลือ | ดอกเบี้ย %/ปี | ผ่อนต่อเดือน | บันทึก | ของใคร</b></p>
+      <label class="field"><span>หนี้ของใคร (ถ้าแต่ละบรรทัดไม่ได้ระบุ)</span><input id="i-member" type="text" maxlength="30" autocomplete="off" placeholder="เช่น แฟน"></label>
       <textarea id="i-text" rows="8" autocomplete="off" spellcheck="false" placeholder="บัตรเครดิต | 45,000 | 16 | 3,600&#10;ผ่อนรถ | 250,000 | 0 | 5,200 | รวมดอกแล้ว"></textarea>
       <p class="helper small">ชื่อตรงกับหนี้ที่มีอยู่ = อัปเดตยอดคงเหลือ ดอกเบี้ย และค่างวดของหนี้นั้น · ดอกเบี้ยหรือค่างวดที่ไม่รู้ ใส่ - ได้</p>
       <p id="import-error" class="error" hidden></p>
