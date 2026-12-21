@@ -67,6 +67,14 @@ def main():
         assert a.inner_text("#sum-expense") == "200.5", a.inner_text("#sum-expense")
         assert a.inner_text("#sum-balance") == "24,799.5"
 
+        # พับ/กางการ์ดรายวัน
+        a.click(".day .day-head")
+        assert a.locator(".day .tx").count() == 0 and "3 รายการ" in a.inner_text(".day-head")
+        a.reload()
+        assert a.locator(".day.folded").count() == 1  # จำไว้หลังเปิดใหม่
+        a.click(".day .day-head")
+        assert a.locator(".day .tx").count() == 3
+
         # รหัสผิด
         connect(a, "พ่อ", "wrong")
         a.wait_for_selector('#set-msg:has-text("ไม่ถูกต้อง")', timeout=5000)

@@ -147,7 +147,11 @@ textarea#i-text:focus { outline: 2px solid var(--blue); outline-offset: 1px; bac
 /* ---------- list ---------- */
 .tx-list { display: grid; gap: 14px; }
 .day { background: var(--card); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); }
-.day-head { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 14px; color: var(--text2); background: #FAFDFE; border-bottom: 1px solid var(--border); }
+.day-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--border); font: inherit; font-size: 14px; color: var(--text2); background: #FAFDFE; text-align: left; }
+.day.folded .day-head { border-bottom: 0; }
+.day-right { display: flex; align-items: center; gap: 10px; }
+.chev { display: inline-block; font-size: 20px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform 0.15s; }
+.day.folded .chev { transform: rotate(0deg); }
 .day-head .pos { color: var(--income); font-weight: 600; }
 .day-head .neg { color: var(--expense); font-weight: 600; }
 .tx {

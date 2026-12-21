@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = {
   tx: "money.tx", pending: "money.pending", pull: "money.lastPull",
   debt: "money.debt", pendingDebt: "money.pendingDebt", pullDebt: "money.lastPullDebt",
-  cfg: "money.cfg", cats: "money.cats", plan: "money.plan", jars: "money.jars",
+  cfg: "money.cfg", cats: "money.cats", plan: "money.plan", jars: "money.jars", fold: "money.fold",
 };
 const DEFAULT_CATS = {
   expense: ["อาหาร", "เดินทาง", "บ้าน/ค่าเช่า", "น้ำ-ไฟ-เน็ต", "ของใช้", "ลูก/การศึกษา", "สุขภาพ", "ผ่อน/หนี้", "ช้อปปิ้ง",
@@ -172,6 +172,15 @@ function renderDebts(rows) {
   }));
 }
 
+/** วันที่ผู้ใช้พับไว้ (จำในเครื่อง) */
+let folded = new Set(read(KEY.fold, []));
+function toggleDay(date) {
+  folded.has(date) ? folded.delete(date) : folded.add(date);
+  folded = new Set([...folded].sort().slice(-400));
+  write(KEY.fold, [...folded]);
+  render();
+}
+
 function renderList(items) {
   const byDay = new Map();
   items.sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at)
@@ -181,11 +190,14 @@ function renderList(items) {
   $("tx-list").replaceChildren(...[...byDay].map(([date, list]) => {
     const [y, m, d] = date.split("-").map(Number);
     const net = list.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
-    return el("section", { class: "day" },
-      el("div", { class: "day-head" },
-        el("span", { text: date === today() ? "วันนี้" : dayFmt.format(new Date(y, m - 1, d)) }),
-        el("span", { class: net < 0 ? "neg" : "pos", text: `${net < 0 ? "−" : "+"}${baht(Math.abs(net))}` })),
-      ...list.map((t) => el("button", { class: `tx ${t.type}`, type: "button", onclick: () => openTx(t) },
+    const isFolded = folded.has(date);
+    return el("section", { class: `day${isFolded ? " folded" : ""}` },
+      el("button", { class: "day-head", type: "button", "aria-expanded": String(!isFolded), onclick: () => toggleDay(date) },
+        el("span", { class: "day-name", text: `${date === today() ? "วันนี้" : dayFmt.format(new Date(y, m - 1, d))}${isFolded ? ` · ${list.length} รายการ` : ""}` }),
+        el("span", { class: "day-right" },
+          el("span", { class: net < 0 ? "neg" : "pos", text: `${net < 0 ? "−" : "+"}${baht(Math.abs(net))}` }),
+          el("span", { class: "chev", "aria-hidden": "true", text: "›" }))),
+      ...(isFolded ? [] : list).map((t) => el("button", { class: `tx ${t.type}`, type: "button", onclick: () => openTx(t) },
         el("span", { class: "dot", "aria-hidden": "true" }),
         el("span", { class: "tx-main" },
           el("b", { text: t.category }),
