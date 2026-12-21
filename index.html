@@ -47,6 +47,7 @@
     <div class="tabs" role="tablist">
       <button id="tab-list" class="tab active" type="button" role="tab" aria-selected="true">รายการ</button>
       <button id="tab-cats" class="tab" type="button" role="tab" aria-selected="false">ตามหมวด</button>
+      <button id="tab-jars" class="tab" type="button" role="tab" aria-selected="false">6 โถ</button>
       <button id="tab-debt" class="tab" type="button" role="tab" aria-selected="false">หนี้สิน</button>
     </div>
 
@@ -64,6 +65,18 @@
       <h3 class="sub">แยกตามคน</h3>
       <ol id="member-list" class="cat-list"></ol>
     </section>
+    <section id="view-jars" hidden>
+      <div class="jar-head">
+        <span>รายรับเดือนนี้ แบ่งเป็น 6 โถ</span>
+        <b id="jar-income">0</b>
+        <small id="jar-sum"></small>
+      </div>
+      <p id="jar-empty" class="empty" hidden>ยังไม่มีรายรับในเดือนนี้ · บันทึกรายรับก่อน แล้วแอปจะแบ่งเงินเข้า 6 โถให้</p>
+      <div id="jar-list" class="jar-list"></div>
+      <div id="jar-unassigned"></div>
+      <p class="helper small">แตะโถเพื่อแก้เปอร์เซ็นต์และหมวดที่ใช้จากโถนั้น · โถ "อิสรภาพการเงิน" และ "ออมระยะยาว" นับยอดที่เก็บได้ ให้บันทึกเป็นรายจ่ายหมวด ลงทุน / ออมเงิน ตอนโอนเก็บ · ผ่อนหนี้ทุกรายการนับในโถจำเป็น</p>
+    </section>
+
     <section id="view-debt" hidden>
       <div class="debt-total">
         <span>หนี้รวมทั้งหมด (คงเหลือ)</span>
@@ -167,6 +180,31 @@
         <button class="btn primary" type="submit">นำเข้า</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- 6 โถ: แก้โถ -->
+  <dialog id="jar-dialog" class="sheet">
+    <form id="jar-form" class="sheet-body" method="dialog" novalidate>
+      <h3 id="jar-title">โถ</h3>
+      <p id="jar-desc" class="helper"></p>
+      <label class="field"><span>สัดส่วนจากรายรับ (%)</span><input id="j-pct" type="text" inputmode="decimal" autocomplete="off"></label>
+      <div class="field"><span>หมวดรายจ่ายที่ใช้จากโถนี้ (แตะเพื่อเลือก/เอาออก)</span><div id="j-cats" class="chips"></div></div>
+      <p id="jar-error" class="error" hidden></p>
+      <div class="sheet-actions">
+        <button id="jar-reset" class="btn danger-outline" type="button">ค่าเริ่มต้น</button>
+        <button id="jar-cancel" class="btn secondary" type="button">ยกเลิก</button>
+        <button class="btn primary" type="submit">บันทึก</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 6 โถ: จัดหมวดเข้าโถ -->
+  <dialog id="pick-dialog" class="sheet">
+    <div class="sheet-body">
+      <h3 id="pick-title">จัดหมวดเข้าโถ</h3>
+      <div id="pick-jars" class="pick-jars"></div>
+      <div class="sheet-actions"><button id="pick-cancel" class="btn secondary" type="button">ยกเลิก</button></div>
+    </div>
   </dialog>
 
   <!-- ตั้งค่า -->

@@ -119,6 +119,26 @@ def main():
         assert "น้ำ-ไฟ-เน็ต" in b.inner_text("#cat-list")
         assert "แม่" in b.inner_text("#member-list")
 
+        # 6 โถ: รายรับ 25,000 → จำเป็น 55% = 13,750 · อาหาร+น้ำไฟ นับในโถจำเป็น · หมวดใหม่ยังไม่มีโถ
+        b.click("#tab-jars")
+        jars = b.inner_text("#jar-list")
+        assert "13,750" in jars and "ใช้ไป 1,620.5" in jars and "1,250" in jars, jars
+        assert "ค่าขนมแมว 100" in b.inner_text("#jar-unassigned")
+        b.click('#jar-unassigned .chip:has-text("ค่าขนมแมว")')
+        b.click('#pick-jars .btn:has-text("ใช้เล่น")')
+        b.wait_for_selector("#pick-dialog[open]", state="detached")
+        assert b.inner_text("#jar-unassigned") == ""
+        assert "เหลือใช้ได้ 2,400" in b.inner_text(".jar:has-text('ใช้เล่น')")
+        b.click(".jar:has-text('ให้')")
+        b.fill("#j-pct", "7")
+        b.click("#jar-form button[type=submit]")
+        b.wait_for_selector("#jar-dialog[open]", state="detached")
+        assert "สัดส่วนรวม 102%" in b.inner_text("#jar-sum"), b.inner_text("#jar-sum")
+        b.click(".jar:has-text('ให้')")
+        b.fill("#j-pct", "5")
+        b.click("#jar-form button[type=submit]")
+        b.click("#tab-list")
+
         # หนี้สิน: ย้ายรายการที่เป็นยอดหนี้ทั้งก้อนไปหนี้สิน แล้วผ่อนด้วยรายจ่ายที่ตัดยอดหนี้
         b.click("#tab-list")
         add(b, "expense", "1,000,000", "บ้าน/ค่าเช่า", "สินเชื่อบ้าน (จำลอง)")
