@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = {
   tx: "money.tx", pending: "money.pending", pull: "money.lastPull",
   debt: "money.debt", pendingDebt: "money.pendingDebt", pullDebt: "money.lastPullDebt",
-  cfg: "money.cfg", cats: "money.cats", plan: "money.plan", jars: "money.jars", fold: "money.fold",
+  cfg: "money.cfg", cats: "money.cats", plan: "money.plan", jars: "money.jars", fold: "money.fold", server: "money.server",
 };
 const DEFAULT_CATS = {
   expense: ["อาหาร", "เดินทาง", "บ้าน/ค่าเช่า", "น้ำ-ไฟ-เน็ต", "ของใช้", "ลูก/การศึกษา", "สุขภาพ", "ผ่อน/หนี้", "ช้อปปิ้ง",
@@ -819,18 +819,25 @@ async function saveSettings() {
   const member = $("s-member").value.trim().slice(0, 30);
   const local = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url); // สำหรับทดสอบในเครื่องเท่านั้น
   if (url && !local && !/^https:\/\/[^\s/]+(\/.*)?$/.test(url)) { $("set-msg").textContent = "ที่อยู่ต้องขึ้นต้นด้วย https://"; return; }
-  const changedServer = url !== cfg.url;
+  // เทียบกับเซิร์ฟเวอร์ที่เคยเชื่อมต่อสำเร็จล่าสุด (ไม่ใช่ค่าที่พิมพ์ไว้ ซึ่งอาจเคยเชื่อมต่อไม่ผ่าน)
+  const changedServer = url !== read(KEY.server, "");
   cfg = { url, pass, member };
   write(KEY.cfg, cfg);
   if (!url || !pass) { $("set-msg").textContent = "บันทึกชื่อแล้ว (ยังไม่เชื่อมต่อ)"; statusIdle(); return; }
-  if (changedServer) { write(KEY.pull, 0); write(KEY.pullDebt, 0); }
   $("set-msg").textContent = "กำลังเชื่อมต่อ…";
   try {
     await api("/api/ping");
-    if (changedServer) { // ส่งรายการเดิมในเครื่องขึ้นไปด้วย
-      txs.forEach((_, id) => pending.add(id));
-      debts.forEach((_, id) => pendingDebt.add(id));
+    if (changedServer) {
+      // เซิร์ฟเวอร์ใหม่: ส่งรายการในเครื่องที่เซิร์ฟเวอร์ยังไม่มีขึ้นไป (ที่มีแล้วใช้ของเซิร์ฟเวอร์)
+      for (const [path, map, wait] of [["/api/tx", txs, pending], ["/api/debt", debts, pendingDebt]]) {
+        const { items } = await api(`${path}?since=0`);
+        const onServer = new Set(items.map((t) => t.id));
+        map.forEach((_, id) => { if (!onServer.has(id)) wait.add(id); });
+      }
+      write(KEY.pull, 0);
+      write(KEY.pullDebt, 0);
     }
+    write(KEY.server, url);
     persist();
     await sync();
     $("set-msg").textContent = "เชื่อมต่อสำเร็จ";
