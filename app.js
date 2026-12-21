@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = {
   tx: "money.tx", pending: "money.pending", pull: "money.lastPull",
   debt: "money.debt", pendingDebt: "money.pendingDebt", pullDebt: "money.lastPullDebt",
-  cfg: "money.cfg", cats: "money.cats",
+  cfg: "money.cfg", cats: "money.cats", plan: "money.plan",
 };
 const DEFAULT_CATS = {
   expense: ["อาหาร", "เดินทาง", "บ้าน/ค่าเช่า", "น้ำ-ไฟ-เน็ต", "ของใช้", "ลูก/การศึกษา", "สุขภาพ", "ผ่อน/หนี้", "ช้อปปิ้ง", "อื่น ๆ"],
@@ -68,6 +68,36 @@ export function parseAmount(text) {
   return n > 0 && n <= 1e13 ? n : null;
 }
 
+/** ดอกเบี้ย "25", "25%", "-" หรือว่าง → 2500 / 0 (×100) หรือ null ถ้าไม่ถูกต้อง */
+export function parseRate(text) {
+  const v = String(text ?? "").replace(/[%\s]|ต่อปี/g, "");
+  if (v === "" || v === "-") return 0;
+  if (!/^\d+(\.\d{0,2})?$/.test(v)) return null;
+  const n = Math.round(parseFloat(v) * 100);
+  return n <= 10000 ? n : null;
+}
+
+/** ช่องเงิน: ใส่จุลภาคให้เองขณะพิมพ์ โดยเคอร์เซอร์ไม่กระโดด */
+function commaInput(input) {
+  const pos = input.selectionStart ?? input.value.length;
+  const before = input.value.slice(0, pos).replace(/[^\d.]/g, "").length;
+  let raw = input.value.replace(/[^\d.]/g, "");
+  const dot = raw.indexOf(".");
+  if (dot > -1) raw = raw.slice(0, dot + 1) + raw.slice(dot + 1).replace(/\./g, "").slice(0, 2);
+  raw = raw.replace(/^0+(?=\d)/, "");
+  let out = "";
+  if (raw) {
+    const [i, f] = raw.split(".");
+    out = (i ? Number(i).toLocaleString("en-US") : "0") + (f !== undefined ? `.${f}` : "");
+  }
+  if (out === input.value) return;
+  input.value = out;
+  let n = 0, c = 0;
+  while (c < out.length && n < before) { if (/[\d.]/.test(out[c])) n++; c++; }
+  try { input.setSelectionRange(c, c); } catch { /* ช่องที่ไม่รองรับ */ }
+}
+const amountText = (satang) => (satang ? money.format(satang / 100) : "");
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -119,7 +149,7 @@ function render() {
   }
   if (view === "list") renderList(items);
   else if (view === "cats") renderCats(items);
-  else renderDebts(rows);
+  else { renderDebts(rows); renderPlan(rows); }
 }
 
 function renderDebts(rows) {
@@ -235,7 +265,7 @@ function openTx(t = null) {
   $("f-cat-new").hidden = true;
   $("f-cat-new").value = "";
   formCat = t ? t.category : "";
-  $("f-amount").value = t ? String(t.amount / 100) : "";
+  $("f-amount").value = t ? amountText(t.amount) : "";
   $("f-date").value = t ? t.date : (today().startsWith(month) ? today() : `${month}-01`);
   $("f-member").value = t ? t.member : cfg.member || "";
   $("f-note").value = t ? t.note : "";
@@ -296,7 +326,7 @@ function txToDebt() {
   const name = (formCat || $("f-cat-new").value || editing.category).trim() + (note ? ` · ${note}` : "");
   if (!confirm(`ย้าย "${name}" ${baht(amount)} บาท ไปเป็นหนี้สิน?\nรายการนี้จะไม่นับเป็นรายจ่ายของเดือนอีก`)) return;
   const now = Date.now();
-  const d = { id: newId(), name: name.slice(0, 60), principal: amount, note: "", member: editing.member, created_at: now, updated_at: now, deleted: 0 };
+  const d = { id: newId(), name: name.slice(0, 60), principal: amount, rate: 0, monthly: 0, note: "", member: editing.member, created_at: now, updated_at: now, deleted: 0 };
   debts.set(d.id, d);
   pendingDebt.add(d.id);
   txs.set(editing.id, { ...editing, deleted: 1, updated_at: now });
@@ -316,7 +346,9 @@ function openDebt(d = null) {
   $("debt-delete").hidden = !d;
   $("debt-error").hidden = true;
   $("d-name").value = d ? d.name : "";
-  $("d-principal").value = d ? String(d.principal / 100) : "";
+  $("d-principal").value = d ? amountText(d.principal) : "";
+  $("d-rate").value = d && d.rate ? String(d.rate / 100) : "";
+  $("d-monthly").value = d ? amountText(d.monthly) : "";
   $("d-note").value = d ? d.note : "";
   $("d-paid").textContent = d ? `จ่ายแล้ว ${baht(d.paid)} · คงเหลือ ${baht(d.left)} (ตัดยอดเองเมื่อบันทึกรายจ่ายแล้วเลือกหนี้นี้)` : "บันทึกรายจ่ายแล้วเลือก \"ตัดยอดหนี้\" ยอดคงเหลือจะลดลงเอง";
   $("debt-dialog").showModal();
@@ -330,10 +362,15 @@ function saveDebt(event) {
   if (!name) return fail("ใส่ชื่อหนี้ เช่น ผ่อนบ้าน");
   const principal = parseAmount($("d-principal").value);
   if (principal === null) return fail("ใส่ยอดหนี้ให้ถูกต้อง");
+  const rate = parseRate($("d-rate").value);
+  if (rate === null) return fail("ใส่ดอกเบี้ยเป็นตัวเลข เช่น 25 (ไม่เกิน 100)");
+  const monthlyText = $("d-monthly").value.trim();
+  const monthly = monthlyText ? parseAmount(monthlyText) : 0;
+  if (monthly === null) return fail("ใส่ค่างวดต่อเดือนให้ถูกต้อง");
   const now = Date.now();
   const d = {
     ...(editingDebt ? debts.get(editingDebt.id) : { id: newId(), created_at: now, member: cfg.member || "" }),
-    name, principal, note: $("d-note").value.trim().slice(0, 200), updated_at: now, deleted: 0,
+    name, principal, rate, monthly, note: $("d-note").value.trim().slice(0, 200), updated_at: now, deleted: 0,
   };
   debts.set(d.id, d);
   pendingDebt.add(d.id);
@@ -352,6 +389,164 @@ function deleteDebt() {
   $("debt-dialog").close();
   render();
   toast("ลบแล้ว");
+  sync();
+}
+
+// ---------------------------------------------------------------- แผนปิดหนี้
+
+let plan = read(KEY.plan, { budget: null, strategy: "avalanche" });
+const PLAN_MAX = 600; // 50 ปี
+
+/** เงินเหลือไว้ผ่อนหนี้ต่อเดือน = เฉลี่ย 3 เดือนล่าสุดที่มีรายการ (รายรับ − รายจ่ายที่ไม่ใช่การผ่อนหนี้) */
+function suggestBudget() {
+  const now = today().slice(0, 7);
+  const byMonth = new Map();
+  for (const t of txs.values()) {
+    const m = t.date.slice(0, 7);
+    if (t.deleted || m > now) continue;
+    const r = byMonth.get(m) || { inc: 0, exp: 0 };
+    if (t.type === "income") r.inc += t.amount;
+    else if (!t.debt_id && t.category !== "ผ่อน/หนี้") r.exp += t.amount;
+    byMonth.set(m, r);
+  }
+  const months = [...byMonth.keys()].sort().slice(-3);
+  if (!months.length) return null;
+  const avg = months.reduce((s, m) => s + byMonth.get(m).inc - byMonth.get(m).exp, 0) / months.length;
+  return { amount: Math.max(0, Math.round(avg / 100) * 100), months: months.length };
+}
+
+/** จำลองการผ่อนรายเดือน (สตางค์): ดอกเบี้ยลดต้นลดดอกรายเดือน → จ่ายค่างวดทุกก้อน → เงินที่เหลือโปะตามลำดับ */
+export function simulateDebts(list, budget, strategy) {
+  const ds = list.map((d) => ({ id: d.id, name: d.name, rate: d.rate || 0, monthly: d.monthly || 0, start: d.left, bal: d.left, interest: 0, payoff: 0 }));
+  let month = 0, interest = 0;
+  while (ds.some((d) => d.bal > 0.5) && month < PLAN_MAX) {
+    month++;
+    let avail = budget;
+    for (const d of ds) if (d.bal > 0.5) { const i = (d.bal * d.rate) / 1_200_00; d.bal += i; d.interest += i; interest += i; }
+    for (const d of ds) if (d.bal > 0.5) { const p = Math.min(d.bal, d.monthly, avail); d.bal -= p; avail -= p; }
+    const order = ds.filter((d) => d.bal > 0.5).sort(strategy === "snowball"
+      ? (a, b) => a.bal - b.bal || b.rate - a.rate
+      : (a, b) => b.rate - a.rate || a.bal - b.bal);
+    for (const d of order) { if (avail <= 0.5) break; const p = Math.min(d.bal, avail); d.bal -= p; avail -= p; }
+    for (const d of ds) if (d.bal <= 0.5 && !d.payoff) { d.bal = 0; d.payoff = month; }
+  }
+  return { months: month, interest, done: ds.every((d) => d.payoff), ds };
+}
+
+const monthsLater = (n, opts = { month: "short", year: "2-digit" }) => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + n);
+  return new Intl.DateTimeFormat("th-TH", opts).format(d);
+};
+const duration = (m) => [Math.floor(m / 12) ? `${Math.floor(m / 12)} ปี` : "", m % 12 || m < 12 ? `${m % 12} เดือน` : ""].filter(Boolean).join(" ");
+
+function renderPlan(rows) {
+  const active = rows.filter((d) => d.left > 0);
+  $("plan").hidden = active.length === 0;
+  if (!active.length) return;
+  const sug = suggestBudget();
+  const budget = plan.budget ?? sug?.amount ?? 0;
+  if (document.activeElement !== $("p-budget")) $("p-budget").value = amountText(budget);
+  $("p-hint").textContent = sug
+    ? `เฉลี่ย ${sug.months} เดือนล่าสุด รายรับ − รายจ่ายที่ไม่ใช่การผ่อนหนี้ ≈ ${baht(sug.amount)} บาท`
+    : "ยังไม่มีรายการรายรับรายจ่ายให้คำนวณ ใส่ตัวเลขเองได้";
+  $("p-use").hidden = !sug || plan.budget === null || plan.budget === sug.amount;
+  $("p-avalanche").classList.toggle("active", plan.strategy !== "snowball");
+  $("p-snowball").classList.toggle("active", plan.strategy === "snowball");
+  $("p-strategy").textContent = plan.strategy === "snowball"
+    ? "โปะก้อนที่เหลือน้อยที่สุดก่อน ปิดได้ทีละก้อนเร็ว เห็นผลไว"
+    : "โปะก้อนดอกเบี้ยสูงสุดก่อน เสียดอกเบี้ยรวมน้อยที่สุด";
+
+  const sumMin = active.reduce((s, d) => s + Math.min(d.monthly || 0, d.left), 0);
+  const res = simulateDebts(active, budget, plan.strategy);
+  const other = simulateDebts(active, budget, plan.strategy === "snowball" ? "avalanche" : "snowball");
+  const kpi = (cls, label, value, sub) => el("div", { class: `kpi ${cls}` }, el("span", { text: label }), el("b", { text: value }), el("small", { text: sub }));
+  const notes = [];
+  const note = (kind, text) => notes.push(el("p", { class: `plan-note ${kind}`, text }));
+  if (budget < sumMin) note("bad", `เงินผ่อนต่อเดือน ${baht(budget)} ไม่พอจ่ายค่างวดรวม ${baht(sumMin)} ขาดอีก ${baht(sumMin - budget)} บาท ถ้าจ่ายไม่ครบอาจโดนค่าปรับและเสียประวัติเครดิต`);
+  const noMonthly = active.filter((d) => !d.monthly);
+  if (noMonthly.length) note("warn", `ยังไม่ได้ใส่ค่างวด: ${noMonthly.map((d) => d.name).join(", ")} · แตะที่หนี้ด้านบนเพื่อใส่ แผนจะแม่นขึ้น`);
+  if (!res.done) note("bad", "ด้วยเงินผ่อนเท่านี้ยังปิดหนี้ไม่หมดใน 50 ปี เพราะจ่ายไม่ทันดอกเบี้ย ต้องเพิ่มเงินผ่อนต่อเดือน");
+  else if (budget >= sumMin) {
+    const more = simulateDebts(active, budget + 100000, plan.strategy);
+    const fm = res.months - more.months, fi = res.interest - more.interest;
+    if (fm > 0 || fi >= 100) note("good", `ถ้าลดรายจ่ายหรือหารายได้เพิ่มอีก 1,000 บาท/เดือน ${[fm > 0 ? `จะปลอดหนี้เร็วขึ้น ${duration(fm)}` : "", fi >= 100 ? `ประหยัดดอกเบี้ยได้อีก ${baht(fi)} บาท` : ""].filter(Boolean).join(" และ")}`);
+  }
+  const better = other.done && res.done && other.interest + 100 < res.interest;
+  if (better) note("warn", `วิธี${plan.strategy === "snowball" ? "ดอกสูงก่อน" : "ก้อนเล็กก่อน"}เสียดอกเบี้ยน้อยกว่า ${baht(res.interest - other.interest)} บาท`);
+
+  const order = res.ds.slice().sort((a, b) => (a.payoff || 1e9) - (b.payoff || 1e9));
+  $("p-result").replaceChildren(
+    el("div", { class: "plan-kpis" },
+      kpi("hero", "ปลอดหนี้", res.done ? monthsLater(res.months, { month: "long", year: "numeric" }) : "เกิน 50 ปี", res.done ? `อีก ${duration(res.months)}` : ""),
+      kpi("", "ดอกเบี้ยที่ต้องจ่ายอีก", baht(res.interest), res.done ? "รวมทั้งแผน (ไม่รวมดอกที่อยู่ในค่างวดแล้ว)" : "50 ปีแรก")),
+    el("p", { class: "helper small", text: `ค่างวดรวม ${baht(sumMin)} · โปะเพิ่มได้ ${baht(Math.max(0, budget - sumMin))} บาท/เดือน` }),
+    ...notes,
+    el("ol", { class: "plan-order" }, ...order.map((d, i) => el("li", {},
+      el("span", { class: "n", text: String(i + 1) }),
+      el("span", { class: "t" }, el("b", { text: d.name }),
+        el("small", { text: `เหลือ ${baht(d.start)} · ${d.rate ? `ดอก ${d.rate / 100}%` : "ไม่มีดอก/รวมดอกแล้ว"}${d.monthly ? ` · งวด ${baht(d.monthly)}` : ""}` })),
+      el("span", { class: "d", text: d.payoff ? monthsLater(d.payoff) : "—" }, el("small", { text: d.payoff ? `อีก ${duration(d.payoff)}` : "ยังไม่หมด" }))))),
+  );
+}
+
+function setPlan(patch) {
+  plan = { ...plan, ...patch };
+  write(KEY.plan, plan);
+  renderPlan(debtRows());
+}
+
+// ---------------------------------------------------------------- นำเข้าหนี้หลายรายการ
+
+const normName = (s) => s.toLowerCase().replace(/\s+/g, "");
+
+/** แปลงข้อความเป็นรายการหนี้ → { items, errors } */
+export function parseDebtLines(text) {
+  const items = [], errors = [];
+  String(text).split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    const cols = line.split(/\t|\|/).map((c) => c.trim());
+    const [name, left, rate, monthly, note] = cols;
+    const leftN = parseAmount(left ?? "");
+    if (!name || leftN === null) {
+      if (i === 0 && cols.length > 1) return; // แถวหัวตาราง
+      errors.push(`บรรทัด ${i + 1}: ต้องมีชื่อและยอดคงเหลือ`);
+      return;
+    }
+    const rateN = parseRate(rate);
+    const m = (monthly ?? "").replace(/[\s-]/g, "");
+    const monthlyN = m ? parseAmount(m) : 0;
+    if (rateN === null) { errors.push(`บรรทัด ${i + 1}: ดอกเบี้ยไม่ถูกต้อง`); return; }
+    if (monthlyN === null) { errors.push(`บรรทัด ${i + 1}: ค่างวดไม่ถูกต้อง`); return; }
+    items.push({ name: name.replace(/\s+/g, " ").slice(0, 60), left: leftN, rate: rateN, monthly: monthlyN, note: (note || "").slice(0, 200) });
+  });
+  return { items, errors };
+}
+
+function importDebts(event) {
+  event.preventDefault();
+  const fail = (msg) => { $("import-error").textContent = msg; $("import-error").hidden = false; };
+  const { items, errors } = parseDebtLines($("i-text").value);
+  if (errors.length) return fail(errors.slice(0, 3).join("\n"));
+  if (!items.length) return fail("ยังไม่มีรายการ");
+  const existing = new Map(debtRows().map((d) => [normName(d.name), d]));
+  const updates = items.filter((it) => existing.has(normName(it.name)));
+  if (!confirm(`นำเข้าหนี้ ${items.length} รายการ\nเพิ่มใหม่ ${items.length - updates.length} · อัปเดตของเดิม ${updates.length}`)) return;
+  const now = Date.now();
+  for (const it of items) {
+    const old = existing.get(normName(it.name));
+    // หนี้เดิม: ตั้งยอดตั้งต้นให้ยอดคงเหลือตรงตามที่ใส่ (คงเหลือ = ตั้งต้น − ที่จ่ายผ่านแอปแล้ว)
+    const d = old
+      ? { ...debts.get(old.id), principal: it.left + old.paid, rate: it.rate, monthly: it.monthly, note: it.note || old.note, updated_at: now, deleted: 0 }
+      : { id: newId(), created_at: now, member: cfg.member || "", name: it.name, principal: it.left, rate: it.rate, monthly: it.monthly, note: it.note, updated_at: now, deleted: 0 };
+    debts.set(d.id, d);
+    pendingDebt.add(d.id);
+  }
+  persist();
+  $("import-dialog").close();
+  render();
+  toast(`นำเข้าแล้ว ${items.length} รายการ`);
   sync();
 }
 
@@ -392,7 +587,7 @@ function sync() {
     try {
       const parts = [
         { path: "/api/tx", map: txs, wait: pending, pull: KEY.pull, nums: ["amount", "deleted", "created_at", "updated_at"] },
-        { path: "/api/debt", map: debts, wait: pendingDebt, pull: KEY.pullDebt, nums: ["principal", "deleted", "created_at", "updated_at"] },
+        { path: "/api/debt", map: debts, wait: pendingDebt, pull: KEY.pullDebt, nums: ["principal", "rate", "monthly", "deleted", "created_at", "updated_at"] },
       ];
       for (const part of parts) {
         // 1) ส่งรายการที่แก้ในเครื่อง
@@ -477,8 +672,8 @@ function exportCsv() {
   const rows = [["วันที่", "ประเภท", "จำนวนเงิน", "หมวด", "บันทึก", "ผู้บันทึก", "ตัดยอดหนี้"]];
   [...txs.values()].filter((t) => !t.deleted).sort((a, b) => a.date.localeCompare(b.date))
     .forEach((t) => rows.push([t.date, t.type === "income" ? "รายรับ" : "รายจ่าย", (t.amount / 100).toFixed(2), t.category, t.note, t.member, debts.get(t.debt_id)?.name || ""]));
-  rows.push([], ["หนี้สิน", "ยอดตั้งต้น", "จ่ายแล้ว", "คงเหลือ", "บันทึก"]);
-  debtRows().forEach((d) => rows.push([d.name, (d.principal / 100).toFixed(2), (d.paid / 100).toFixed(2), (d.left / 100).toFixed(2), d.note]));
+  rows.push([], ["หนี้สิน", "ยอดตั้งต้น", "จ่ายแล้ว", "คงเหลือ", "ดอกเบี้ย %/ปี", "ผ่อนต่อเดือน", "บันทึก"]);
+  debtRows().forEach((d) => rows.push([d.name, (d.principal / 100).toFixed(2), (d.paid / 100).toFixed(2), (d.left / 100).toFixed(2), ((d.rate || 0) / 100).toString(), ((d.monthly || 0) / 100).toFixed(2), d.note]));
   const csv = "﻿" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
   const file = new File([csv], `รายรับรายจ่าย-${today()}.csv`, { type: "text/csv" });
   if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
@@ -528,6 +723,15 @@ $("debt-form").addEventListener("submit", saveDebt);
 $("debt-cancel").addEventListener("click", () => $("debt-dialog").close());
 $("debt-delete").addEventListener("click", deleteDebt);
 $("tx-to-debt").addEventListener("click", txToDebt);
+$("btn-import-debt").addEventListener("click", () => { $("import-error").hidden = true; $("import-dialog").showModal(); });
+$("import-form").addEventListener("submit", importDebts);
+$("import-cancel").addEventListener("click", () => $("import-dialog").close());
+$("p-budget").addEventListener("input", () => { const v = $("p-budget").value.trim(); setPlan({ budget: v ? parseAmount(v) ?? 0 : 0 }); });
+$("p-budget").addEventListener("blur", () => renderPlan(debtRows()));
+$("p-use").addEventListener("click", () => setPlan({ budget: null }));
+$("p-avalanche").addEventListener("click", () => setPlan({ strategy: "avalanche" }));
+$("p-snowball").addEventListener("click", () => setPlan({ strategy: "snowball" }));
+document.addEventListener("input", (e) => { if (e.target.classList?.contains("money")) commaInput(e.target); }, true);
 $("cat-expense").addEventListener("click", () => setCatType("expense"));
 $("cat-income").addEventListener("click", () => setCatType("income"));
 $("btn-add").addEventListener("click", () => openTx());

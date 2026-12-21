@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS debt (
   principal INTEGER NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   member TEXT NOT NULL DEFAULT '',
+  rate INTEGER NOT NULL DEFAULT 0,     -- ดอกเบี้ยต่อปี ×100 (25% = 2500) · 0 = ไม่มี/รวมดอกในค่างวดแล้ว (รุ่นที่ 3)
+  monthly INTEGER NOT NULL DEFAULT 0,  -- ค่างวดต่อเดือน (สตางค์) (รุ่นที่ 3)
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted INTEGER NOT NULL DEFAULT 0
