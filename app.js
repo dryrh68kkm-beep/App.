@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = {
   tx: "money.tx", pending: "money.pending", pull: "money.lastPull",
   debt: "money.debt", pendingDebt: "money.pendingDebt", pullDebt: "money.lastPullDebt",
-  cfg: "money.cfg", cats: "money.cats", plan: "money.plan", jars: "money.jars",
+  cfg: "money.cfg", cats: "money.cats", plan: "money.plan", jars: "money.jars", fold: "money.fold", server: "money.server",
 };
 const DEFAULT_CATS = {
   expense: ["อาหาร", "เดินทาง", "บ้าน/ค่าเช่า", "น้ำ-ไฟ-เน็ต", "ของใช้", "ลูก/การศึกษา", "สุขภาพ", "ผ่อน/หนี้", "ช้อปปิ้ง",
@@ -172,6 +172,15 @@ function renderDebts(rows) {
   }));
 }
 
+/** วันที่ผู้ใช้พับไว้ (จำในเครื่อง) */
+let folded = new Set(read(KEY.fold, []));
+function toggleDay(date) {
+  folded.has(date) ? folded.delete(date) : folded.add(date);
+  folded = new Set([...folded].sort().slice(-400));
+  write(KEY.fold, [...folded]);
+  render();
+}
+
 function renderList(items) {
   const byDay = new Map();
   items.sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at)
@@ -181,11 +190,14 @@ function renderList(items) {
   $("tx-list").replaceChildren(...[...byDay].map(([date, list]) => {
     const [y, m, d] = date.split("-").map(Number);
     const net = list.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
-    return el("section", { class: "day" },
-      el("div", { class: "day-head" },
-        el("span", { text: date === today() ? "วันนี้" : dayFmt.format(new Date(y, m - 1, d)) }),
-        el("span", { class: net < 0 ? "neg" : "pos", text: `${net < 0 ? "−" : "+"}${baht(Math.abs(net))}` })),
-      ...list.map((t) => el("button", { class: `tx ${t.type}`, type: "button", onclick: () => openTx(t) },
+    const isFolded = folded.has(date);
+    return el("section", { class: `day${isFolded ? " folded" : ""}` },
+      el("button", { class: "day-head", type: "button", "aria-expanded": String(!isFolded), onclick: () => toggleDay(date) },
+        el("span", { class: "day-name", text: `${date === today() ? "วันนี้" : dayFmt.format(new Date(y, m - 1, d))}${isFolded ? ` · ${list.length} รายการ` : ""}` }),
+        el("span", { class: "day-right" },
+          el("span", { class: net < 0 ? "neg" : "pos", text: `${net < 0 ? "−" : "+"}${baht(Math.abs(net))}` }),
+          el("span", { class: "chev", "aria-hidden": "true", text: "›" }))),
+      ...(isFolded ? [] : list).map((t) => el("button", { class: `tx ${t.type}`, type: "button", onclick: () => openTx(t) },
         el("span", { class: "dot", "aria-hidden": "true" }),
         el("span", { class: "tx-main" },
           el("b", { text: t.category }),
@@ -219,6 +231,10 @@ function renderCats(items) {
 
 // ---------------------------------------------------------------- 6 โถ (6 Jars ของ T. Harv Eker)
 
+const JAR_PRESETS = {
+  normal: { nec: 55, ffa: 10, ltss: 10, edu: 10, play: 10, give: 5 },
+  debt: { nec: 70, ffa: 5, ltss: 10, edu: 5, play: 5, give: 5 }, // ช่วงปลดหนี้: ค่างวดอยู่ในโถจำเป็น
+};
 const JARS = [
   { id: "nec", name: "จำเป็น", pct: 55, save: false, color: "#22A9E6", desc: "ค่าใช้จ่ายที่ต้องจ่ายทุกเดือน: กิน อยู่ เดินทาง น้ำไฟ ผ่อนหนี้" },
   { id: "ffa", name: "อิสรภาพการเงิน", pct: 10, save: true, color: "#169B75", desc: "ลงทุนให้เงินทำงาน สร้างรายได้แบบไม่ต้องทำงาน ห้ามถอนมาใช้" },
@@ -233,8 +249,15 @@ const DEFAULT_JAR_MAP = {
   "ช้อปปิ้ง": "play", "เที่ยว/บันเทิง": "play", "เรียน/หนังสือ": "edu", "ทำบุญ/ให้": "give", "ออมเงิน": "ltss", "ลงทุน": "ffa",
 };
 let jarCfg = read(KEY.jars, {});
-jarCfg = { pct: jarCfg.pct || {}, map: jarCfg.map || {} };
-const jarPct = (j) => jarCfg.pct[j.id] ?? j.pct;
+jarCfg = { mode: jarCfg.mode || "", pct: jarCfg.pct || {}, map: jarCfg.map || {} };
+/** ยังไม่เลือกโหมด: มีหนี้ค้าง = ช่วงปลดหนี้ */
+const jarMode = () => jarCfg.mode || (debtRows().some((d) => d.left > 0) ? "debt" : "normal");
+const jarPct = (j) => jarCfg.pct[j.id] ?? JAR_PRESETS[jarMode()][j.id];
+
+function setJarMode(mode) {
+  jarCfg = { ...jarCfg, mode, pct: {} }; // เปลี่ยนโหมด = ใช้สัดส่วนของโหมดนั้น
+  saveJarCfg();
+}
 /** โถของหมวด: ที่ผู้ใช้ตั้ง → ค่าเริ่มต้น · รายจ่ายที่ตัดยอดหนี้นับในโถจำเป็นถ้าหมวดยังไม่มีโถ */
 function jarOf(t) {
   const set = jarCfg.map[t.category];
@@ -253,10 +276,19 @@ function renderJars(items) {
     else loose.set(t.category, (loose.get(t.category) || 0) + t.amount);
   }
   const totalPct = JARS.reduce((s, j) => s + jarPct(j), 0);
+  const mode = jarMode();
+  $("jm-normal").classList.toggle("active", mode === "normal");
+  $("jm-debt").classList.toggle("active", mode === "debt");
+  const custom = Object.keys(jarCfg.pct).length > 0;
+  const debtPaid = items.filter((t) => t.type === "expense" && (t.debt_id || t.category === "ผ่อน/หนี้")).reduce((s, t) => s + t.amount, 0);
+  $("jar-mode-note").textContent = (mode === "debt"
+    ? "ช่วงปลดหนี้: จำเป็น 70 · อิสรภาพ 5 · ออมระยะยาว 10 · การศึกษา 5 · ใช้เล่น 5 · ให้ 5 — ค่างวดอยู่ในโถจำเป็น เงินที่เหลือในโถจำเป็นเอาไปโปะหนี้ตามแผนปิดหนี้"
+    : "ปกติ: จำเป็น 55 · อิสรภาพ 10 · ออมระยะยาว 10 · การศึกษา 10 · ใช้เล่น 10 · ให้ 5")
+    + (custom ? " (มีโถที่แก้ % เอง)" : "");
   $("jar-income").textContent = baht(inc);
   const nec = inc ? Math.round((used.get("nec") / inc) * 100) : 0;
   $("jar-sum").textContent = inc
-    ? `ใช้จ่ายจำเป็น ${nec}% ของรายรับ (แนะนำไม่เกิน ${jarPct(JARS[0])}%)${totalPct !== 100 ? ` · สัดส่วนรวม ${totalPct}% ควรเป็น 100%` : ""}`
+    ? `ใช้จ่ายจำเป็น ${nec}% ของรายรับ (แนะนำไม่เกิน ${jarPct(JARS[0])}%)${debtPaid ? ` · จ่ายหนี้เดือนนี้ ${baht(debtPaid)}` : ""}${totalPct !== 100 ? ` · สัดส่วนรวม ${totalPct}% ควรเป็น 100%` : ""}`
     : "";
   $("jar-empty").hidden = inc > 0;
   $("jar-list").replaceChildren(...JARS.map((j) => {
@@ -341,8 +373,8 @@ function saveJar(event) {
 }
 
 function resetJars() {
-  if (!confirm("คืนค่าเริ่มต้นของ 6 โถทั้งหมด (55/10/10/10/10/5 และการจัดหมวด)?")) return;
-  jarCfg = { pct: {}, map: {} };
+  if (!confirm("คืนค่าเริ่มต้นของ 6 โถทั้งหมด (สัดส่วนตามโหมด และการจัดหมวด)?")) return;
+  jarCfg = { mode: jarCfg.mode, pct: {}, map: {} };
   $("jar-dialog").close();
   saveJarCfg();
 }
@@ -787,18 +819,25 @@ async function saveSettings() {
   const member = $("s-member").value.trim().slice(0, 30);
   const local = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url); // สำหรับทดสอบในเครื่องเท่านั้น
   if (url && !local && !/^https:\/\/[^\s/]+(\/.*)?$/.test(url)) { $("set-msg").textContent = "ที่อยู่ต้องขึ้นต้นด้วย https://"; return; }
-  const changedServer = url !== cfg.url;
+  // เทียบกับเซิร์ฟเวอร์ที่เคยเชื่อมต่อสำเร็จล่าสุด (ไม่ใช่ค่าที่พิมพ์ไว้ ซึ่งอาจเคยเชื่อมต่อไม่ผ่าน)
+  const changedServer = url !== read(KEY.server, "");
   cfg = { url, pass, member };
   write(KEY.cfg, cfg);
   if (!url || !pass) { $("set-msg").textContent = "บันทึกชื่อแล้ว (ยังไม่เชื่อมต่อ)"; statusIdle(); return; }
-  if (changedServer) { write(KEY.pull, 0); write(KEY.pullDebt, 0); }
   $("set-msg").textContent = "กำลังเชื่อมต่อ…";
   try {
     await api("/api/ping");
-    if (changedServer) { // ส่งรายการเดิมในเครื่องขึ้นไปด้วย
-      txs.forEach((_, id) => pending.add(id));
-      debts.forEach((_, id) => pendingDebt.add(id));
+    if (changedServer) {
+      // เซิร์ฟเวอร์ใหม่: ส่งรายการในเครื่องที่เซิร์ฟเวอร์ยังไม่มีขึ้นไป (ที่มีแล้วใช้ของเซิร์ฟเวอร์)
+      for (const [path, map, wait] of [["/api/tx", txs, pending], ["/api/debt", debts, pendingDebt]]) {
+        const { items } = await api(`${path}?since=0`);
+        const onServer = new Set(items.map((t) => t.id));
+        map.forEach((_, id) => { if (!onServer.has(id)) wait.add(id); });
+      }
+      write(KEY.pull, 0);
+      write(KEY.pullDebt, 0);
     }
+    write(KEY.server, url);
     persist();
     await sync();
     $("set-msg").textContent = "เชื่อมต่อสำเร็จ";
@@ -869,6 +908,8 @@ $("tab-jars").addEventListener("click", () => setView("jars"));
 $("jar-form").addEventListener("submit", saveJar);
 $("jar-cancel").addEventListener("click", () => $("jar-dialog").close());
 $("jar-reset").addEventListener("click", resetJars);
+$("jm-normal").addEventListener("click", () => setJarMode("normal"));
+$("jm-debt").addEventListener("click", () => setJarMode("debt"));
 $("pick-cancel").addEventListener("click", () => $("pick-dialog").close());
 $("sum-debt-card").addEventListener("click", () => setView("debt"));
 $("btn-add-debt").addEventListener("click", () => openDebt());

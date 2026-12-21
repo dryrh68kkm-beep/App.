@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:8787 http://localhost:8787 http://127.0.0.1:8788; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#F3FAFC">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -66,6 +66,11 @@
       <ol id="member-list" class="cat-list"></ol>
     </section>
     <section id="view-jars" hidden>
+      <div class="seg" role="group" aria-label="โหมด 6 โถ">
+        <button id="jm-normal" class="seg-btn" type="button">ปกติ</button>
+        <button id="jm-debt" class="seg-btn" type="button">ช่วงปลดหนี้</button>
+      </div>
+      <p id="jar-mode-note" class="helper small jar-mode-note"></p>
       <div class="jar-head">
         <span>รายรับเดือนนี้ แบ่งเป็น 6 โถ</span>
         <b id="jar-income">0</b>

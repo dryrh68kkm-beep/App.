@@ -67,6 +67,14 @@ def main():
         assert a.inner_text("#sum-expense") == "200.5", a.inner_text("#sum-expense")
         assert a.inner_text("#sum-balance") == "24,799.5"
 
+        # พับ/กางการ์ดรายวัน
+        a.click(".day .day-head")
+        assert a.locator(".day .tx").count() == 0 and "3 รายการ" in a.inner_text(".day-head")
+        a.reload()
+        assert a.locator(".day.folded").count() == 1  # จำไว้หลังเปิดใหม่
+        a.click(".day .day-head")
+        assert a.locator(".day .tx").count() == 3
+
         # รหัสผิด
         connect(a, "พ่อ", "wrong")
         a.wait_for_selector('#set-msg:has-text("ไม่ถูกต้อง")', timeout=5000)
@@ -129,6 +137,12 @@ def main():
         b.wait_for_selector("#pick-dialog[open]", state="detached")
         assert b.inner_text("#jar-unassigned") == ""
         assert "เหลือใช้ได้ 2,400" in b.inner_text(".jar:has-text('ใช้เล่น')")
+        assert "ปกติ:" in b.inner_text("#jar-mode-note")  # ยังไม่มีหนี้ → โหมดปกติ
+        b.click("#jm-debt")
+        assert "17,500" in b.inner_text(".jar:has-text('จำเป็น')"), b.inner_text("#jar-list")
+        assert "ช่วงปลดหนี้:" in b.inner_text("#jar-mode-note")
+        b.click("#jm-normal")
+        assert "13,750" in b.inner_text(".jar:has-text('จำเป็น')")
         b.click(".jar:has-text('ให้')")
         b.fill("#j-pct", "7")
         b.click("#jar-form button[type=submit]")
@@ -224,6 +238,23 @@ def main():
         assert a.inner_text("#sum-expense") == "6,720.5"
         assert a.inner_text("#sum-debt") == "1,112,000.5"
         ctx_a.set_offline(False)
+
+        # ย้ายไปเซิร์ฟเวอร์ใหม่ (ว่าง): ครั้งแรกเชื่อมต่อไม่ผ่าน ครั้งที่สองต้องส่งข้อมูลเดิมทั้งหมดขึ้นไป
+        API2 = API.replace("8787", "8788")
+        a.click("#btn-settings")
+        a.fill("#s-url", API2)
+        a.fill("#s-pass", "wrong")
+        a.click("#set-save")
+        a.wait_for_selector('#set-msg:has-text("ไม่ถูกต้อง")', timeout=5000)
+        a.fill("#s-pass", "test-pass")
+        a.click("#set-save")
+        a.wait_for_selector("#set-dialog[open]", state="detached", timeout=8000)
+        auth = {"Authorization": "Bearer test-pass"}
+        tx2 = [t for t in a.request.get(f"{API2}/api/tx?since=0", headers=auth).json()["items"] if not t["deleted"]]
+        debt2 = [d for d in a.request.get(f"{API2}/api/debt?since=0", headers=auth).json()["items"] if not d["deleted"]]
+        assert len(tx2) == a.evaluate("JSON.parse(localStorage['money.tx']).filter(t => !t.deleted).length"), len(tx2)
+        assert {d["name"] for d in debt2} >= {"บัตรเครดิต (จำลอง)", "รถ (จำลอง)"}, debt2
+        assert a.inner_text("#sum-debt") == "1,112,000.5"
 
         # ส่งออก CSV
         b.click("#btn-settings")

@@ -1,11 +1,16 @@
 // รัน Worker ในเครื่องสำหรับทดสอบ (ฐานข้อมูล SQLite ชั่วคราวในหน่วยความจำ ข้อมูลจำลองเท่านั้น)
+// เปิดพอร์ต 8787 (เซิร์ฟเวอร์หลัก) และ 8788 (เซิร์ฟเวอร์ว่าง ไว้ทดสอบการย้ายเซิร์ฟเวอร์)
 // node tests/dev_worker.mjs  → http://127.0.0.1:8787  รหัสครอบครัว: test-pass
 import { createServer } from "node:http";
+import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker/worker.js";
 
 const sqlite = new DatabaseSync(":memory:");
 // ไม่สร้างตารางล่วงหน้า: Worker ต้องสร้างเอง (ensureSchema)
+// PORT=8788 เปิดอีกตัวเป็นเซิร์ฟเวอร์ว่าง (ไฟล์นี้เปิดให้เองตอนรันพอร์ตหลัก) ใช้ทดสอบการย้ายเซิร์ฟเวอร์
+const PORT = Number(process.env.PORT) || 8787;
+if (PORT === 8787) spawn(process.execPath, [process.argv[1]], { env: { ...process.env, PORT: "8788", OLD_SCHEMA: "" }, stdio: "inherit" });
 // OLD_SCHEMA=1 จำลองฐานข้อมูลรุ่นแรก (ไม่มี debt_id / ตาราง debt) เพื่อทดสอบการอัปเกรด
 if (process.env.OLD_SCHEMA) {
   sqlite.exec(`CREATE TABLE tx (id TEXT PRIMARY KEY, date TEXT NOT NULL, type TEXT NOT NULL CHECK (type IN ('income','expense')),
@@ -36,8 +41,8 @@ createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
-  const request = new Request(`http://127.0.0.1:8787${req.url}`, { method: req.method, headers: req.headers, body: req.method === "GET" || req.method === "HEAD" ? undefined : body });
+  const request = new Request(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: req.method === "GET" || req.method === "HEAD" ? undefined : body });
   const r = await worker.fetch(request, env);
   res.writeHead(r.status, Object.fromEntries(r.headers));
   res.end(Buffer.from(await r.arrayBuffer()));
-}).listen(8787, "127.0.0.1", () => console.log("dev worker on http://127.0.0.1:8787"));
+}).listen(PORT, "127.0.0.1", () => console.log(`dev worker on http://127.0.0.1:${PORT}`));

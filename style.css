@@ -116,6 +116,8 @@ textarea#i-text:focus { outline: 2px solid var(--blue); outline-offset: 1px; bac
 .jar-head { background: linear-gradient(135deg, var(--blue), var(--teal)); color: #fff; border-radius: 18px; padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
 .jar-head span, .jar-head small { display: block; color: rgba(255, 255, 255, 0.88); font-size: 13px; }
 .jar-head b { display: block; font-size: 28px; }
+.jar-mode-note { margin: -4px 0 12px; }
+#view-jars .seg { margin-top: 0; }
 .jar-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .jar { position: relative; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 12px; box-shadow: var(--shadow); min-width: 0; overflow: hidden; }
 .jar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--jar); }
@@ -145,7 +147,11 @@ textarea#i-text:focus { outline: 2px solid var(--blue); outline-offset: 1px; bac
 /* ---------- list ---------- */
 .tx-list { display: grid; gap: 14px; }
 .day { background: var(--card); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); }
-.day-head { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 14px; color: var(--text2); background: #FAFDFE; border-bottom: 1px solid var(--border); }
+.day-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--border); font: inherit; font-size: 14px; color: var(--text2); background: #FAFDFE; text-align: left; }
+.day.folded .day-head { border-bottom: 0; }
+.day-right { display: flex; align-items: center; gap: 10px; }
+.chev { display: inline-block; font-size: 20px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform 0.15s; }
+.day.folded .chev { transform: rotate(0deg); }
 .day-head .pos { color: var(--income); font-weight: 600; }
 .day-head .neg { color: var(--expense); font-weight: 600; }
 .tx {
