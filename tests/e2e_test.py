@@ -4,6 +4,7 @@
     python -m http.server 8800 --bind 127.0.0.1      # รันที่โฟลเดอร์หลักของ repo
     python tests/e2e_test.py
 """
+import base64
 import os
 
 from playwright.sync_api import sync_playwright
@@ -255,6 +256,30 @@ def main():
         assert len(tx2) == a.evaluate("JSON.parse(localStorage['money.tx']).filter(t => !t.deleted).length"), len(tx2)
         assert {d["name"] for d in debt2} >= {"บัตรเครดิต (จำลอง)", "รถ (จำลอง)"}, debt2
         assert a.inner_text("#sum-debt") == "1,112,000.5"
+
+        # อ่านจากสลิป: 2 รูป (AI จำลอง: ใบแรกอ่านได้ ใบสองไม่ใช่สลิป)
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        before = a.evaluate("JSON.parse(localStorage['money.tx']).length")
+        a.click("#btn-add")
+        a.set_input_files("#slip-file", [{"name": "s1.png", "mimeType": "image/png", "buffer": png}, {"name": "s2.png", "mimeType": "image/png", "buffer": png}])
+        a.wait_for_selector('#slip-progress:has-text("อ่านได้ 1 จาก 2")', timeout=8000)
+        assert a.locator(".slip.bad").count() == 1 and a.locator(".slip:not(.bad)").count() == 1
+        assert a.input_value(".slip:not(.bad) input.money") == "1,250.5"
+        assert a.input_value('.slip:not(.bad) input[type=date]') == "2026-12-20"
+        assert a.input_value('.slip:not(.bad) select[aria-label="หมวด"]') == "อาหาร"
+        assert "ร้านป้าแดง · ค่าข้าว" == a.input_value('.slip:not(.bad) input[aria-label="บันทึก"]')
+        assert "รวมรายจ่าย" in a.inner_text("#slip-sum") and "1,250.5" in a.inner_text("#slip-sum")
+        assert "null" not in a.inner_text("#slip-sum")
+        a.click("#slip-save")
+        a.wait_for_selector("#slip-dialog[open]", state="detached")
+        assert a.evaluate("JSON.parse(localStorage['money.tx']).length") == before + 1
+        # อ่านสลิปเดิมซ้ำ → เตือนว่าอาจซ้ำ และไม่ติ๊กไว้
+        a.click("#btn-add")
+        a.set_input_files("#slip-file", [{"name": "s1.png", "mimeType": "image/png", "buffer": png}])
+        a.wait_for_selector('#slip-progress:has-text("อ่านได้ 1 จาก 1")', timeout=8000)
+        assert "อาจซ้ำ" in a.inner_text("#slip-list") and a.is_disabled("#slip-save")
+        a.click("#slip-cancel")
+        sync(a)
 
         # ส่งออก CSV
         b.click("#btn-settings")
