@@ -6,6 +6,7 @@
 // GET  /api/tx?since=<ms>     รายการที่แก้หลังเวลานั้น → { items, now }
 // POST /api/tx { items: [] }  บันทึก/แก้/ลบ (deleted: 1) → { saved, now }
 // GET/POST /api/debt          หนี้สิน (ชื่อ ยอดหนี้ตั้งต้น ดอกเบี้ย ค่างวด) แบบเดียวกัน
+// POST /api/slip { image, cats } อ่านสลิปด้วย Workers AI → { slip } (ไม่เก็บรูป)
 
 const ALLOWED_ORIGINS = [
   "https://dryrh68kkm-beep.github.io",
@@ -13,6 +14,8 @@ const ALLOWED_ORIGINS = [
   "http://localhost:8800",
 ];
 const MAX_ITEMS = 500;
+const MAX_SLIP_BYTES = 3_000_000;
+export const SLIP_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 
 export default {
   async fetch(request, env) {
@@ -43,6 +46,22 @@ export default {
     try {
       await ensureSchema(env.DB);
       if (url.pathname === "/api/ping" && request.method === "GET") return json({ ok: true, now: Date.now() });
+
+      if (url.pathname === "/api/slip" && request.method === "POST") {
+        if (!env.AI) return json({ error: "no_ai", message: "ยังไม่ได้เปิด Workers AI ให้เซิร์ฟเวอร์ (binding ชื่อ AI)" }, 501);
+        if (Number(request.headers.get("Content-Length") || 0) > MAX_SLIP_BYTES) return json({ error: "too_large", message: "รูปใหญ่เกินไป" }, 413);
+        const body = await request.json().catch(() => null);
+        const image = typeof body?.image === "string" ? body.image : "";
+        if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > MAX_SLIP_BYTES) {
+          return json({ error: "bad_request", message: "รูปไม่ถูกต้อง" }, 400);
+        }
+        const cats = Array.isArray(body?.cats) ? body.cats.filter((c) => typeof c === "string").map((c) => c.slice(0, 40)).slice(0, 60) : [];
+        try {
+          return json({ slip: await readSlip(env, image, cats) });
+        } catch {
+          return json({ error: "ai", message: "อ่านสลิปไม่สำเร็จ (AI ขัดข้องหรือใช้โควตาวันนี้หมดแล้ว) ลองใหม่ภายหลัง" }, 502);
+        }
+      }
 
       const col = COLLECTIONS[url.pathname.slice(5)];
       if (col && request.method === "GET") {
@@ -79,6 +98,59 @@ export default {
     }
   },
 };
+
+// ---------------------------------------------------------------- อ่านสลิป
+
+const SLIP_PROMPT = (cats) => `You read Thai bank transfer slips and e-payment receipts (PromptPay, K PLUS, SCB, Krungthai NEXT, TrueMoney, ShopeePay...).
+Reply with ONLY one JSON object, no other text:
+{"is_slip": true|false, "amount": number, "date": "YYYY-MM-DD", "time": "HH:MM", "from": "", "to": "", "bank": "", "memo": "", "ref": "", "type": "expense"|"income", "category": ""}
+Rules:
+- amount = the money transferred/paid in baht (not fee, not balance). Use a plain number like 1250.50.
+- date: Thai slips use Buddhist years (2569 = 2026) and Thai month abbreviations (ม.ค. 01, ก.พ. 02, มี.ค. 03, เม.ย. 04, พ.ค. 05, มิ.ย. 06, ก.ค. 07, ส.ค. 08, ก.ย. 09, ต.ค. 10, พ.ย. 11, ธ.ค. 12). Output the Gregorian date.
+- from / to = sender and receiver names exactly as printed (Thai is fine). memo = บันทึกช่วยจำ / note if printed. ref = reference number.
+- type = "expense" unless the slip clearly shows money received.
+- category = best guess from the receiver, one of: ${cats.join(", ") || "อื่น ๆ"}. Use "" if unsure.
+- Use "" for anything you cannot read. If the image is not a payment slip, set is_slip to false.`;
+
+export async function readSlip(env, image, cats) {
+  const out = await env.AI.run(SLIP_MODEL, {
+    messages: [{ role: "user", content: [{ type: "text", text: SLIP_PROMPT(cats) }, { type: "image_url", image_url: { url: image } }] }],
+    max_tokens: 400,
+    temperature: 0,
+  });
+  const raw = out?.response ?? out?.choices?.[0]?.message?.content ?? "";
+  return parseSlip(raw, cats);
+}
+
+/** ข้อความจาก AI → ข้อมูลสลิปที่ตรวจแล้ว (ยอดเป็นสตางค์) หรือ { is_slip: false } */
+export function parseSlip(raw, cats = []) {
+  let o = raw;
+  if (typeof raw === "string") {
+    const m = raw.match(/\{[\s\S]*\}/);
+    try { o = m ? JSON.parse(m[0]) : null; } catch { o = null; }
+  }
+  if (!o || typeof o !== "object") return { is_slip: false };
+  const n = Number(String(o.amount ?? "").replace(/[,\s฿บาท]/g, ""));
+  const amount = Number.isFinite(n) && n > 0 && n <= 1e11 ? Math.round(n * 100) : 0;
+  let date = "";
+  const d = String(o.date ?? "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (d) {
+    let y = Number(d[1]);
+    if (y > 2400) y -= 543; // พ.ศ. → ค.ศ.
+    const iso = `${y}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}`;
+    if (!Number.isNaN(Date.parse(iso)) && y >= 2000 && y <= 2100) date = iso;
+  }
+  const t = String(o.time ?? "").match(/^(\d{1,2})[:.](\d{2})/);
+  const s = (v, n = 80) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+  return {
+    is_slip: o.is_slip !== false && amount > 0,
+    amount, date,
+    time: t ? `${t[1].padStart(2, "0")}:${t[2]}` : "",
+    from: s(o.from), to: s(o.to), bank: s(o.bank, 40), memo: s(o.memo, 100), ref: s(o.ref, 40),
+    type: o.type === "income" ? "income" : "expense",
+    category: cats.includes(o.category) ? o.category : "",
+  };
+}
 
 // สร้าง/ปรับตารางครั้งแรก (ครั้งเดียวต่อ instance) — ตรงกับ worker/schema.sql
 let schemaReady = null;

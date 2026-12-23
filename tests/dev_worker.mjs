@@ -35,7 +35,16 @@ const DB = {
     catch (e) { sqlite.exec("ROLLBACK"); throw e; }
   },
 };
-const env = { DB, FAMILY_PASSWORD: "test-pass" };
+// AI จำลอง: ใบที่ 1, 3, 5… เป็นสลิป ใบที่ 2, 4… อ่านไม่ได้ (พ.ศ. ในวันที่ เพื่อทดสอบการแปลงปี)
+let aiCalls = 0;
+const AI = {
+  async run() {
+    aiCalls++;
+    if (aiCalls % 2 === 0) return { response: "ขออภัย ภาพนี้ไม่ใช่สลิป" };
+    return { response: '{"is_slip":true,"amount":"1,250.50","date":"2569-12-20","time":"9:05","to":"ร้านป้าแดง","memo":"ค่าข้าว","type":"expense","category":"อาหาร"}' };
+  },
+};
+const env = { DB, AI, FAMILY_PASSWORD: "test-pass" };
 
 createServer(async (req, res) => {
   const chunks = [];

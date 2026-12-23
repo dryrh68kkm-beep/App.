@@ -379,6 +379,158 @@ function resetJars() {
   saveJarCfg();
 }
 
+// ---------------------------------------------------------------- อ่านจากสลิป (Workers AI ที่เซิร์ฟเวอร์ครอบครัว)
+
+let slips = [];
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("เปิดรูปไม่ได้"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("เปิดรูปไม่ได้ (ลองถ่ายภาพหน้าจอสลิปแทน)"));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function shrink(img, max, quality) {
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", quality);
+}
+
+async function readSlips(fileList) {
+  const files = [...fileList].slice(0, 20);
+  $("slip-file").value = "";
+  if (!files.length) return;
+  $("tx-dialog").close();
+  if (!cfg.url || !cfg.pass) { toast("ต้องเชื่อมต่อครอบครัวก่อน (แตะ ⚙︎)"); return; }
+  slips = [];
+  renderSlips();
+  $("slip-dialog").showModal();
+  const cats = [...new Set([...catsFor("expense"), ...catsFor("income")])];
+  for (let i = 0; i < files.length; i++) {
+    if (!$("slip-dialog").open) return; // ยกเลิกระหว่างอ่าน
+    $("slip-progress").textContent = `กำลังอ่านสลิป ${i + 1}/${files.length}…`;
+    const it = { id: newId(), thumb: "", ok: false, msg: "" };
+    try {
+      const img = await loadImage(files[i]);
+      it.thumb = shrink(img, 160, 0.7);
+      const { slip } = await api("/api/slip", { method: "POST", body: JSON.stringify({ image: shrink(img, 1600, 0.85), cats }) });
+      if (!slip?.is_slip) it.msg = "ไม่ใช่สลิป หรืออ่านยอดเงินไม่ได้";
+      else {
+        const type = slip.type === "income" ? "income" : "expense";
+        Object.assign(it, {
+          ok: true, use: true, type, time: slip.time,
+          amountText: amountText(slip.amount),
+          date: slip.date || today(),
+          category: catsFor(type).includes(slip.category) ? slip.category : "อื่น ๆ",
+          note: [type === "income" ? slip.from : slip.to, slip.memo].filter(Boolean).join(" · ").slice(0, 200),
+        });
+      }
+    } catch (e) {
+      it.msg = e.message || "อ่านไม่สำเร็จ";
+    }
+    slips.push(it);
+    markDups(it);
+    renderSlips();
+  }
+  const okCount = slips.filter((s) => s.ok).length;
+  $("slip-progress").textContent = `อ่านได้ ${okCount} จาก ${files.length} ใบ · ตรวจแล้วกดบันทึก`;
+}
+
+/** อาจซ้ำ: ยอด วันที่ ประเภทตรงกับรายการที่มีแล้ว หรือกับสลิปใบก่อนหน้าในชุดนี้ */
+function markDups(it) {
+  if (!it.ok) return;
+  const amount = parseAmount(it.amountText);
+  const same = (t) => t.amount === amount && t.date === it.date && t.type === it.type;
+  it.dup = [...txs.values()].some((t) => !t.deleted && same(t))
+    || slips.some((s) => s !== it && s.ok && parseAmount(s.amountText) === amount && s.date === it.date && s.time === it.time);
+  if (it.dup) it.use = false;
+}
+
+function renderSlips() {
+  $("slip-list").replaceChildren(...slips.map((it) => {
+    const thumb = it.thumb ? el("img", { class: "slip-thumb", src: it.thumb, alt: "สลิป" }) : el("span");
+    if (!it.ok) return el("div", { class: "slip bad" }, thumb, el("p", { class: "slip-err", text: it.msg }));
+    const card = el("div", { class: `slip${it.use ? "" : " off"}` });
+    const use = el("input", { type: "checkbox", onchange: (e) => { it.use = e.target.checked; card.classList.toggle("off", !it.use); slipSummary(); } });
+    use.checked = it.use;
+    const amt = el("input", { class: "money", type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "จำนวนเงิน", value: it.amountText,
+      oninput: (e) => { it.amountText = e.target.value; slipSummary(); } });
+    const date = el("input", { type: "date", "aria-label": "วันที่", value: it.date, onchange: (e) => { it.date = e.target.value; slipSummary(); } });
+    const cat = el("select", { "aria-label": "หมวด", onchange: (e) => { it.category = e.target.value; slipSummary(); } },
+      ...catsFor(it.type).map((c) => { const o = el("option", { value: c, text: c }); o.selected = c === it.category; return o; }));
+    const type = el("select", { "aria-label": "ประเภท", onchange: (e) => {
+      it.type = e.target.value;
+      if (!catsFor(it.type).includes(it.category)) it.category = "อื่น ๆ";
+      renderSlips();
+    } }, ...[["expense", "รายจ่าย"], ["income", "รายรับ"]].map(([v, t]) => { const o = el("option", { value: v, text: t }); o.selected = v === it.type; return o; }));
+    const note = el("input", { type: "text", maxlength: "200", "aria-label": "บันทึก", placeholder: "บันทึก", value: it.note, oninput: (e) => { it.note = e.target.value; } });
+    card.append(thumb, el("div", { class: "slip-fields" },
+      el("label", { class: "slip-use" }, use, el("span", { text: `บันทึกใบนี้${it.time ? ` · เวลา ${it.time}` : ""}` })),
+      el("div", { class: "r2" }, amt, date),
+      el("div", { class: "r2" }, type, cat),
+      note,
+      it.dup ? el("p", { class: "slip-dup", text: "⚠︎ อาจซ้ำกับรายการที่มีแล้ว จึงยังไม่ติ๊กไว้" }) : null));
+    return card;
+  }));
+  slipSummary();
+}
+
+function slipSummary() {
+  const chosen = slips.filter((s) => s.ok && s.use && parseAmount(s.amountText) !== null && s.date);
+  $("slip-save").disabled = chosen.length === 0;
+  $("slip-save").textContent = chosen.length ? `บันทึก ${chosen.length} รายการ` : "บันทึก";
+  if (!chosen.length) { $("slip-sum").replaceChildren(); return; }
+  const total = { income: 0, expense: 0 };
+  const byCat = new Map();
+  for (const s of chosen) {
+    const a = parseAmount(s.amountText);
+    total[s.type] += a;
+    const k = `${s.type === "income" ? "รับ" : "จ่าย"} · ${s.category}`;
+    byCat.set(k, (byCat.get(k) || 0) + a);
+  }
+  $("slip-sum").replaceChildren(...[
+    el("b", { text: `สรุป ${chosen.length} รายการ` }),
+    total.expense ? el("div", { class: "line" }, el("span", { text: "รวมรายจ่าย" }), el("span", { text: baht(total.expense) })) : null,
+    total.income ? el("div", { class: "line" }, el("span", { text: "รวมรายรับ" }), el("span", { text: baht(total.income) })) : null,
+    ...[...byCat].sort((a, b) => b[1] - a[1]).map(([k, v]) => el("div", { class: "line" }, el("span", { text: k }), el("span", { text: baht(v) }))),
+  ].filter(Boolean));
+}
+
+function saveSlips(event) {
+  event.preventDefault();
+  const now = Date.now();
+  const chosen = slips.filter((s) => s.ok && s.use && parseAmount(s.amountText) !== null && /^\d{4}-\d{2}-\d{2}$/.test(s.date));
+  if (!chosen.length) return;
+  for (const s of chosen) {
+    const t = {
+      id: newId(), created_at: now, updated_at: now, deleted: 0,
+      date: s.date, type: s.type, amount: parseAmount(s.amountText), category: s.category,
+      note: s.note.trim().slice(0, 200), member: cfg.member || "", debt_id: "",
+    };
+    txs.set(t.id, t);
+    pending.add(t.id);
+  }
+  persist();
+  $("slip-dialog").close();
+  month = chosen[0].date.slice(0, 7);
+  render();
+  toast(`บันทึกจากสลิปแล้ว ${chosen.length} รายการ`);
+  sync();
+}
+
 // ---------------------------------------------------------------- เพิ่ม / แก้รายการ
 
 let editing = null;
@@ -425,6 +577,7 @@ function openTx(t = null) {
   editing = t;
   $("tx-title").textContent = t ? "แก้รายการ" : "เพิ่มรายการ";
   $("tx-delete").hidden = !t;
+  $("slip-row").hidden = !!t;
   $("tx-error").hidden = true;
   $("f-cat-new").hidden = true;
   $("f-cat-new").value = "";
@@ -934,6 +1087,9 @@ $("type-income").addEventListener("click", () => setFormType("income"));
 $("f-cat-new").addEventListener("input", () => { formCat = ""; });
 $("tx-form").addEventListener("submit", saveTx);
 $("tx-cancel").addEventListener("click", () => $("tx-dialog").close());
+$("slip-file").addEventListener("change", (e) => readSlips(e.target.files));
+$("slip-form").addEventListener("submit", saveSlips);
+$("slip-cancel").addEventListener("click", () => $("slip-dialog").close());
 $("tx-delete").addEventListener("click", deleteTx);
 $("btn-settings").addEventListener("click", () => openSettings());
 $("set-cancel").addEventListener("click", () => $("set-dialog").close());

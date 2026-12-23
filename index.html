@@ -118,6 +118,11 @@
   <dialog id="tx-dialog" class="sheet">
     <form id="tx-form" class="sheet-body" method="dialog" novalidate>
       <h3 id="tx-title">เพิ่มรายการ</h3>
+      <div id="slip-row" class="slip-row">
+        <label class="btn secondary slip-btn" for="slip-file">📷 อ่านจากสลิป</label>
+        <input id="slip-file" class="visually-hidden" type="file" accept="image/*" multiple>
+        <span class="helper small">เลือกได้หลายใบ แอปอ่านยอดเงิน วันที่ ผู้รับ ให้ตรวจก่อนบันทึก</span>
+      </div>
       <div class="seg big" role="group" aria-label="ประเภท">
         <button id="type-expense" class="seg-btn active expense" type="button">รายจ่าย</button>
         <button id="type-income" class="seg-btn income" type="button">รายรับ</button>
@@ -166,6 +171,21 @@
         <button id="debt-delete" class="btn danger-outline" type="button" hidden>ลบ</button>
         <button id="debt-cancel" class="btn secondary" type="button">ยกเลิก</button>
         <button class="btn primary" type="submit">บันทึก</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- อ่านจากสลิป -->
+  <dialog id="slip-dialog" class="sheet">
+    <form id="slip-form" class="sheet-body" method="dialog" novalidate>
+      <h3>อ่านจากสลิป</h3>
+      <p id="slip-progress" class="helper"></p>
+      <div id="slip-list" class="slip-list"></div>
+      <div id="slip-sum" class="slip-sum"></div>
+      <p class="helper small">ตรวจตัวเลขก่อนบันทึก AI อาจอ่านชื่อภาษาไทยผิดได้ · รูปสลิปไม่ถูกเก็บไว้ที่ไหน</p>
+      <div class="sheet-actions">
+        <button id="slip-cancel" class="btn secondary" type="button">ยกเลิก</button>
+        <button id="slip-save" class="btn primary" type="submit" disabled>บันทึก</button>
       </div>
     </form>
   </dialog>
